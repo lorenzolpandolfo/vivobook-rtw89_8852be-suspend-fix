@@ -11,8 +11,8 @@ fi
 
 readonly patch_ids=(wifi-fix suspend-fix howdy-setup)
 readonly patch_names=(
-  "Wi-Fi resume fix (rtw89_8852be)"
-  "Long-suspend resume fix (NVMe & PCIe ASPM)"
+  "Wi-Fi resume fix (rtw89_8852be + D3cold)"
+  "Long-suspend resume fix (NVMe & PCIe D3cold)"
   "Howdy facial authentication (Fedora + GNOME)"
 )
 readonly patch_scripts=(
@@ -109,38 +109,111 @@ get_howdy_ini_value() {
   return 1
 }
 
+tokens_contain() {
+  local needle="$1"
+  local item
+  shift
+
+  for item in "$@"; do
+    if [[ "$item" == "$needle" ]]; then
+      return 0
+    fi
+  done
+
+  return 1
+}
+
+file_has_cmdline_arg() {
+  local file="$1"
+  local arg="$2"
+  local escaped="${arg//./\\.}"
+
+  [[ -r "$file" ]] && grep -Eq "(^|[[:space:]\"'])${escaped}([[:space:]\"']|$)" "$file"
+}
+
 check_wifi_fix() {
   local hook="/usr/lib/systemd/system-sleep/fix-wifi.sh"
+  local udev_rule="/etc/udev/rules.d/99-vivobook-wifi-d3cold.rules"
+  local -a missing=()
 
-  if [[ -x "$hook" ]] && grep -q 'rtw89_8852be' "$hook" 2>/dev/null; then
+  if ! { [[ -x "$hook" ]] && grep -q 'rtw89_8852be' "$hook" 2>/dev/null; }; then
+    missing+=("sleep-hook")
+  fi
+
+  if ! { [[ -r "$udev_rule" ]] && grep -q 'd3cold_allowed' "$udev_rule" 2>/dev/null; }; then
+    missing+=("udev-d3cold")
+  fi
+
+  if [[ ${#missing[@]} -eq 0 ]]; then
     last_status="applied"
-    last_detail="sleep hook active at $hook"
-  else
+    last_detail="sleep hook and D3cold udev rule active"
+  elif [[ ${#missing[@]} -eq 2 ]]; then
     last_status="not_applied"
-    last_detail="missing or not executable: $hook"
+    last_detail="sleep hook and D3cold udev rule not found"
+  else
+    last_status="partial"
+    last_detail="missing: ${missing[*]}"
   fi
 }
 
 check_suspend_fix() {
-  local cmdline grub_cfg="/etc/default/grub"
+  local arg
+  local udev_rule="/etc/udev/rules.d/99-vivobook-nvme-d3cold.rules"
+  local kernel_cmdline="/etc/kernel/cmdline"
+  local grub_cfg="/etc/default/grub"
+  local -a required_args=("nvme_core.default_ps_max_latency_us=0" "pcie_aspm=off" "nvme.noacpi=1")
+  local -a cmd_tokens=()
+  local -a missing_active=()
+  local -a missing_items=()
+  local active_count=0
+  local configured_count=0
+  local udev_ok=false
 
   if [[ -r /proc/cmdline ]]; then
-    cmdline=$(<"/proc/cmdline")
-    if [[ "$cmdline" == *"nvme_core.default_ps_max_latency_us=0"* && "$cmdline" == *"pcie_aspm=off"* ]]; then
-      last_status="applied"
-      last_detail="active in current boot"
-      return
-    fi
+    read -ra cmd_tokens < /proc/cmdline || true
   fi
 
-  if [[ -r "$grub_cfg" ]] && grep -q 'nvme_core\.default_ps_max_latency_us=0' "$grub_cfg" && grep -q 'pcie_aspm=off' "$grub_cfg"; then
-    last_status="pending"
-    last_detail="configured in GRUB; reboot required"
+  for arg in "${required_args[@]}"; do
+    if tokens_contain "$arg" "${cmd_tokens[@]+"${cmd_tokens[@]}"}"; then
+      active_count=$((active_count + 1))
+    else
+      missing_active+=("$arg")
+    fi
+
+    if file_has_cmdline_arg "$kernel_cmdline" "$arg" || file_has_cmdline_arg "$grub_cfg" "$arg"; then
+      configured_count=$((configured_count + 1))
+    fi
+  done
+
+  if [[ -r "$udev_rule" ]] && grep -q 'd3cold_allowed' "$udev_rule" 2>/dev/null; then
+    udev_ok=true
+  fi
+
+  if [[ "$active_count" -eq ${#required_args[@]} && "$udev_ok" == true ]]; then
+    last_status="applied"
+    last_detail="kernel args and D3cold udev rule active"
     return
   fi
 
-  last_status="not_applied"
-  last_detail="kernel args not found"
+  if [[ "$configured_count" -eq ${#required_args[@]} && "$udev_ok" == true ]]; then
+    last_status="pending"
+    last_detail="configured; reboot required for kernel args"
+    return
+  fi
+
+  if [[ "$active_count" -eq 0 && "$configured_count" -eq 0 && "$udev_ok" == false ]]; then
+    last_status="not_applied"
+    last_detail="kernel args and D3cold udev rule not found"
+    return
+  fi
+
+  missing_items=("${missing_active[@]+"${missing_active[@]}"}")
+  if [[ "$udev_ok" == false ]]; then
+    missing_items+=("udev-d3cold")
+  fi
+
+  last_status="partial"
+  last_detail="missing: ${missing_items[*]}"
 }
 
 check_howdy_setup() {
@@ -165,7 +238,7 @@ check_howdy_setup() {
     missing+=("pam-sudo")
   fi
 
-  if [[ -f /etc/pam.d/gdm-password ]]; then
+  if [[ -f /etc/pam.d/gdm-password || -f /usr/lib/pam.d/gdm-password ]]; then
     total=$((total + 1))
     if [[ -r /etc/pam.d/gdm-password ]] && grep -Eq '^[[:space:]]*auth[[:space:]]+sufficient[[:space:]]+pam_howdy\.so([[:space:]]|$)' /etc/pam.d/gdm-password; then
       passed=$((passed + 1))

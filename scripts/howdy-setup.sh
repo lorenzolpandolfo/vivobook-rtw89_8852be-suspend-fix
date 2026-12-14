@@ -6,7 +6,9 @@ readonly pam_module_path="/usr/lib64/security/pam_howdy.so"
 readonly pam_howdy_line="auth        sufficient    pam_howdy.so"
 readonly howdy_config="/etc/howdy/config.ini"
 readonly pam_sudo="/etc/pam.d/sudo"
+readonly pam_sudo_vendor="/usr/lib/pam.d/sudo"
 readonly pam_gdm="/etc/pam.d/gdm-password"
+readonly pam_gdm_vendor="/usr/lib/pam.d/gdm-password"
 
 opt_device=""
 opt_no_confirmation=""
@@ -370,32 +372,49 @@ render_pam_file() {
 
 configure_pam_file() {
   local pam_file="$1"
+  local vendor_file="${2:-}"
+  local source_file=""
   local tmp_file
 
-  [[ -f "$pam_file" ]] || fail "PAM file not found: $pam_file"
+  if [[ -f "$pam_file" ]]; then
+    source_file="$pam_file"
+  elif [[ -n "$vendor_file" && -f "$vendor_file" ]]; then
+    source_file="$vendor_file"
+  else
+    fail "PAM file not found: $pam_file"
+  fi
 
   ensure_temp_dir
   tmp_file="$temp_dir/$(basename "$pam_file").rendered"
 
-  render_pam_file "$pam_file" > "$tmp_file"
+  render_pam_file "$source_file" > "$tmp_file"
 
   if [[ ! -s "$tmp_file" ]] || ! grep -q 'pam_howdy\.so' "$tmp_file"; then
     fail "Rendered PAM output for $pam_file is invalid."
   fi
 
-  if cmp -s "$pam_file" "$tmp_file"; then
+  if [[ -f "$pam_file" ]] && cmp -s "$pam_file" "$tmp_file"; then
     info "$pam_file is already configured."
     return 0
   fi
 
   if [[ "$opt_dry_run" == true ]]; then
-    info "[dry-run] Would update $pam_file:"
-    diff -u "$pam_file" "$tmp_file" || true
+    if [[ "$source_file" != "$pam_file" ]]; then
+      info "[dry-run] Would create $pam_file from $source_file:"
+    else
+      info "[dry-run] Would update $pam_file:"
+    fi
+    diff -u "$source_file" "$tmp_file" || true
     return 0
   fi
 
-  info "Updating $pam_file..."
-  run_root tee "$pam_file" < "$tmp_file" >/dev/null
+  if [[ "$source_file" != "$pam_file" ]]; then
+    info "Creating $pam_file from $source_file..."
+    run_root install -m 0644 "$tmp_file" "$pam_file"
+  else
+    info "Updating $pam_file..."
+    run_root tee "$pam_file" < "$tmp_file" >/dev/null
+  fi
 }
 
 verify_selinux() {
@@ -451,12 +470,12 @@ main() {
   ensure_howdy_installed
   configure_howdy
   check_authselect_safety
-  configure_pam_file "$pam_sudo"
+  configure_pam_file "$pam_sudo" "$pam_sudo_vendor"
 
-  if [[ -f "$pam_gdm" ]]; then
-    configure_pam_file "$pam_gdm"
+  if [[ -f "$pam_gdm" || -f "$pam_gdm_vendor" ]]; then
+    configure_pam_file "$pam_gdm" "$pam_gdm_vendor"
   else
-    warn "$pam_gdm not found; skipping GDM configuration."
+    warn "$pam_gdm (and $pam_gdm_vendor) not found; skipping GDM configuration."
   fi
 
   verify_selinux

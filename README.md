@@ -20,7 +20,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/lorenzolpandolfo/vivoboo
 
 ## Scripts
 
-- `scripts/wifi-sleep.sh` — reloads the `rtw89_8852be` Wi-Fi driver across suspend/resume.
-- `scripts/suspend-freeze.sh` — adds `nvme_core.default_ps_max_latency_us=0 pcie_aspm=off` to prevent freezes after long suspend (reboot required).
+- `scripts/wifi-sleep.sh` — reloads the `rtw89_8852be` Wi-Fi driver across suspend/resume and installs `/etc/udev/rules.d/99-vivobook-wifi-d3cold.rules` to disable PCIe `D3cold` for the Wi-Fi adapter and its Root Port.
+- `scripts/suspend-freeze.sh` — adds `nvme_core.default_ps_max_latency_us=0 pcie_aspm=off nvme.noacpi=1` (reboot required) and installs `/etc/udev/rules.d/99-vivobook-nvme-d3cold.rules` to disable PCIe `D3cold` for NVMe controller(s) and their Root Port(s).
 - `scripts/howdy-setup.sh` — installs and configures Howdy 3.0.0 facial authentication on Fedora + GNOME (`sudo` and GDM).
 - `scripts/check-vmd.sh` — checks whether Intel VMD is enabled (recommended disabled in BIOS/UEFI).
