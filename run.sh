@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-readonly repo_raw_base="https://raw.githubusercontent.com/lorenzolpandolfo/vivobook-rtw89_8852be-suspend-fix/main"
+readonly repo_raw_base="https://raw.githubusercontent.com/lorenzolpandolfo/vivobook-s14-tweaks/main"
 
 if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
   script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -161,7 +161,7 @@ check_suspend_fix() {
   local udev_rule="/etc/udev/rules.d/99-vivobook-nvme-d3cold.rules"
   local kernel_cmdline="/etc/kernel/cmdline"
   local grub_cfg="/etc/default/grub"
-  local -a required_args=("nvme_core.default_ps_max_latency_us=0" "pcie_aspm=off" "nvme.noacpi=1")
+  local -a required_args=("nvme_core.default_ps_max_latency_us=0" "nvme.noacpi=1")
   local -a cmd_tokens=()
   local -a missing_active=()
   local -a missing_items=()

@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-readonly kernel_args_list=("nvme_core.default_ps_max_latency_us=0" "pcie_aspm=off" "nvme.noacpi=1")
+readonly kernel_args_list=("nvme_core.default_ps_max_latency_us=0" "nvme.noacpi=1")
 readonly kernel_args="${kernel_args_list[*]}"
 readonly grub_defaults="/etc/default/grub"
 readonly udev_rules_dir="/etc/udev/rules.d"
@@ -47,8 +47,8 @@ usage() {
   cat <<'EOF'
 Usage: suspend-freeze.sh [OPTIONS]
 
-Adds NVMe and PCIe kernel parameters (nvme_core.default_ps_max_latency_us=0
-pcie_aspm=off nvme.noacpi=1) and installs a udev rule
+Adds NVMe kernel parameters (nvme_core.default_ps_max_latency_us=0
+nvme.noacpi=1) and installs a udev rule
 (/etc/udev/rules.d/99-vivobook-nvme-d3cold.rules) disabling PCIe D3cold for
 NVMe controller(s) and their parent Root Port(s) to prevent freezes and
 unexpected restarts after long suspend.
